@@ -1,0 +1,211 @@
+import React from 'react';
+import { Cloud, Moon, Plus, Search, Sun, Trash2, X } from 'lucide-react';
+import { Category, SyncStatus, Task, ViewMode } from '../types/task';
+
+interface HeaderProps {
+  viewMode: ViewMode;
+  onChangeView: (mode: ViewMode) => void;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  searchInputRef: React.RefObject<HTMLInputElement>;
+  selectedCategoryId: string | 'all';
+  onSelectCategory: (id: string | 'all') => void;
+  categories: Category[];
+  tasks: Task[];
+  theme: 'light' | 'dark';
+  syncStatus: SyncStatus;
+  onOpenSync: () => void;
+  onToggleTheme: () => void;
+  onNewTask: () => void;
+  onClearCompleted: () => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  viewMode,
+  onChangeView,
+  searchQuery,
+  onSearchChange,
+  searchInputRef,
+  selectedCategoryId,
+  onSelectCategory,
+  categories,
+  tasks,
+  theme,
+  syncStatus,
+  onOpenSync,
+  onToggleTheme,
+  onNewTask,
+  onClearCompleted,
+}) => {
+  const completedCount = tasks.filter((t) => t.completed).length;
+  const totalCount = tasks.length;
+
+  const todayFormatted = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const categoryColorMap = new Map(categories.map((c) => [c.id, c.color]));
+
+  return (
+    <header className="ios-header">
+      <div className="ios-header-inner">
+        <div className="header-top-row">
+          <div className="brand-group">
+            <div className="brand-dots-cluster" aria-hidden="true">
+              <span className="brand-dot" style={{ backgroundColor: '#007AFF' }} />
+              <span className="brand-dot" style={{ backgroundColor: '#FF9500' }} />
+              <span className="brand-dot" style={{ backgroundColor: '#5856D6' }} />
+              <span className="brand-dot" style={{ backgroundColor: '#34C759' }} />
+            </div>
+            <div className="brand-title-wrap">
+              <h1 className="brand-title">Daily Dots</h1>
+              <span className="brand-subtitle">{todayFormatted}</span>
+            </div>
+          </div>
+
+          <div className="header-controls">
+            <div className="segmented-control" role="tablist" aria-label="View mode">
+              {(
+                [
+                  { key: 'week', label: 'Week' },
+                  { key: 'today', label: 'Today' },
+                  { key: 'all', label: 'All' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === tab.key}
+                  className={`segmented-btn ${viewMode === tab.key ? 'active' : ''}`}
+                  onClick={() => onChangeView(tab.key)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="search-pill">
+              <Search size={14} color="var(--text-tertiary)" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                placeholder="Search dots..."
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  style={{ color: 'var(--text-tertiary)', display: 'flex' }}
+                  aria-label="Clear search"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            {completedCount > 0 && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Clear completed dots"
+                onClick={onClearCompleted}
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="filter-pill"
+              onClick={onOpenSync}
+              title="GitHub Gist Sync Settings"
+              style={{ padding: '7px 11px', borderRadius: 10 }}
+            >
+              <Cloud size={14} />
+              <span
+                className="dot dot-xs"
+                style={{
+                  backgroundColor:
+                    syncStatus === 'synced'
+                      ? '#34C759'
+                      : syncStatus === 'syncing'
+                      ? '#007AFF'
+                      : syncStatus === 'error'
+                      ? '#FF3B30'
+                      : '#8E8E93',
+                }}
+              />
+              <span>{syncStatus === 'synced' ? 'Synced' : syncStatus === 'syncing' ? 'Syncing' : 'Sync'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+              onClick={onToggleTheme}
+            >
+              {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+            </button>
+
+            <button type="button" className="primary-btn" onClick={onNewTask}>
+              <Plus size={15} strokeWidth={2.5} />
+              New Dot
+            </button>
+          </div>
+        </div>
+
+        <div className="header-sub-row">
+          <div className="filter-pills">
+            <button
+              type="button"
+              className={`filter-pill ${selectedCategoryId === 'all' ? 'active' : ''}`}
+              onClick={() => onSelectCategory('all')}
+            >
+              All Tracks
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`filter-pill ${selectedCategoryId === cat.id ? 'active' : ''}`}
+                onClick={() =>
+                  onSelectCategory(selectedCategoryId === cat.id ? 'all' : cat.id)
+                }
+              >
+                <span
+                  className="dot dot-xs"
+                  style={{ backgroundColor: cat.color }}
+                />
+                {cat.name}
+              </button>
+            ))}
+          </div>
+
+          <div className="dot-summary-bar tabular">
+            <div className="dot-matrix-mini" title="Weekly dot progress">
+              {tasks.slice(0, 18).map((t) => (
+                <span
+                  key={t.id}
+                  className="dot-matrix-pip"
+                  style={{
+                    backgroundColor: categoryColorMap.get(t.categoryId) ?? '#007AFF',
+                    opacity: t.completed ? 1 : 0.25,
+                    transform: t.completed ? 'scale(1.1)' : 'scale(0.9)',
+                  }}
+                />
+              ))}
+            </div>
+            <span>
+              {completedCount}/{totalCount} completed
+            </span>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+};
