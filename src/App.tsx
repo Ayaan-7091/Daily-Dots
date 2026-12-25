@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Minimize2, Plus } from 'lucide-react';
+import { ChevronDown, ChevronUp, Minimize2, Plus } from 'lucide-react';
 import { CalendarSidebar } from './components/CalendarSidebar';
 import { DotsManagerSheet } from './components/DotsManagerSheet';
 import { Header } from './components/Header';
@@ -46,6 +46,8 @@ export function App() {
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const [dotsSheetOpen, setDotsSheetOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  const [mobileOtherDaysOpen, setMobileOtherDaysOpen] = useState(false);
   const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set([getTodayKey()]));
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [selectedWeekMonday, setSelectedWeekMonday] = useState<Date>(() =>
@@ -694,7 +696,36 @@ export function App() {
           <div className="board-area">
             {viewMode === 'week' && (
               <>
-                <div className="week-board-wrap">
+                <div className={`week-board-wrap ${mobileOtherDaysOpen ? 'mobile-show-others' : ''}`}>
+                  <button
+                    type="button"
+                    className="mobile-other-days-bar"
+                    onClick={() => setMobileOtherDaysOpen((v) => !v)}
+                  >
+                    <span>
+                      Other Days (
+                      {
+                        weekDays.filter(
+                          (d) => !d.isToday && !expandedDays.has(d.key)
+                        ).length
+                      }
+                      )
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {mobileOtherDaysOpen ? (
+                        <>
+                          <span className="meta-text">Hide</span>
+                          <ChevronUp size={14} />
+                        </>
+                      ) : (
+                        <>
+                          <span className="meta-text">Show</span>
+                          <ChevronDown size={14} />
+                        </>
+                      )}
+                    </span>
+                  </button>
+
                   {weekDays.map((day) => {
                     const dayTasks = getTasksForDay(day.key);
                     const activeCount = dayTasks.filter((t) => !t.completed).length;
@@ -726,14 +757,20 @@ export function App() {
                         >
                           <div className="collapsed-day-top">
                             <span className="collapsed-day-short">{day.short}</span>
-                            <span className="collapsed-day-num tabular">{day.dayNum}</span>
+                            <span className="collapsed-day-num tabular">{day.dateHint}</span>
                           </div>
-                          <span
-                            className="multi-color-dot"
-                            style={getMultiColorDotStyle(uniqueColors)}
-                          />
+                          <div className="multi-color-dot-wrap">
+                            <span
+                              className="multi-color-dot"
+                              style={getMultiColorDotStyle(uniqueColors)}
+                            />
+                          </div>
                           <span className="collapsed-day-count tabular">
-                            {dayTasks.length > 0 ? `${activeCount}/${dayTasks.length}` : '0'}
+                            {dayTasks.length === 0
+                              ? 'Empty'
+                              : activeCount === 0
+                              ? `${dayTasks.length} done`
+                              : `${activeCount}/${dayTasks.length}`}
                           </span>
                         </button>
                       );
@@ -831,7 +868,7 @@ export function App() {
                 <section
                   className={`backlog-section ${
                     dragOverDay === 'backlog' ? 'drag-over' : ''
-                  }`}
+                  } ${!backlogOpen ? 'is-collapsed-tray' : ''}`}
                   onDragOver={(e) => {
                     e.preventDefault();
                     if (dragOverDay !== 'backlog') setDragOverDay('backlog');
@@ -840,14 +877,38 @@ export function App() {
                   onDrop={(e) => handleDropOnDay(e, 'backlog')}
                 >
                   <div className="backlog-header">
-                    <div className="backlog-title">
+                    <button
+                      type="button"
+                      className="backlog-title-btn"
+                      onClick={() => setBacklogOpen((v) => !v)}
+                    >
                       <span
                         className="dot dot-sm"
                         style={{ backgroundColor: 'var(--text-tertiary)' }}
                       />
                       <span>Unscheduled Backlog</span>
                       <span className="day-count tabular">{backlogTasks.length}</span>
-                    </div>
+                      {backlogTasks.length > 0 && (
+                        <span className="backlog-mini-dots">
+                          {backlogTasks.slice(0, 6).map((t) => (
+                            <span
+                              key={t.id}
+                              className="dot dot-xs"
+                              style={{
+                                backgroundColor:
+                                  categoryMap.get(t.categoryId)?.color ?? '#007AFF',
+                                opacity: t.completed ? 0.3 : 1,
+                              }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                      {backlogOpen ? (
+                        <ChevronUp size={14} color="var(--text-tertiary)" />
+                      ) : (
+                        <ChevronDown size={14} color="var(--text-tertiary)" />
+                      )}
+                    </button>
                     <button
                       type="button"
                       className="sheet-text-btn"
@@ -857,31 +918,32 @@ export function App() {
                     </button>
                   </div>
 
-                  {backlogTasks.length === 0 ? (
-                    <div
-                      className="empty-day-slot"
-                      onClick={() => openNewTaskSheet('backlog')}
-                    >
-                      Drop unscheduled dots here or click to add
-                    </div>
-                  ) : (
-                    <div className="backlog-grid">
-                      {backlogTasks.map((task, idx) => (
-                        <TaskCard
-                          key={task.id}
-                          task={task}
-                          rank={idx + 1}
-                          totalInDay={backlogTasks.length}
-                          category={categoryMap.get(task.categoryId)}
-                          onToggle={handleToggleTask}
-                          onEdit={openEditTaskSheet}
-                          onMoveRank={handleMoveRank}
-                          onDragStart={handleDragStart}
-                          onDropOnCard={handleDropOnCard}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  {backlogOpen &&
+                    (backlogTasks.length === 0 ? (
+                      <div
+                        className="empty-day-slot"
+                        onClick={() => openNewTaskSheet('backlog')}
+                      >
+                        Drop unscheduled dots here or click to add
+                      </div>
+                    ) : (
+                      <div className="backlog-grid">
+                        {backlogTasks.map((task, idx) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            rank={idx + 1}
+                            totalInDay={backlogTasks.length}
+                            category={categoryMap.get(task.categoryId)}
+                            onToggle={handleToggleTask}
+                            onEdit={openEditTaskSheet}
+                            onMoveRank={handleMoveRank}
+                            onDragStart={handleDragStart}
+                            onDropOnCard={handleDropOnCard}
+                          />
+                        ))}
+                      </div>
+                    ))}
                 </section>
               </>
             )}

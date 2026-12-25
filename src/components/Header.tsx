@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Calendar,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Cloud,
   Moon,
   Plus,
@@ -62,6 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
   onNewTask,
   onClearCompleted,
 }) => {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const completedCount = tasks.filter((t) => t.completed).length;
   const totalCount = tasks.length;
 
@@ -86,93 +88,92 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="ios-header">
       <div className="ios-header-inner">
         <div className="header-top-row">
-          <div className="brand-group">
-            <div className="brand-dots-cluster" aria-hidden="true">
-              <span className="brand-dot" style={{ backgroundColor: '#007AFF' }} />
-              <span className="brand-dot" style={{ backgroundColor: '#FF9500' }} />
-              <span className="brand-dot" style={{ backgroundColor: '#5856D6' }} />
-              <span className="brand-dot" style={{ backgroundColor: '#34C759' }} />
-            </div>
+          <div className="brand-identity">
+            <img
+              src="/logo.svg"
+              alt="Daily Dots logo"
+              className="brand-logo-img"
+            />
             <div className="brand-title-wrap">
               <h1 className="brand-title">Daily Dots</h1>
               <span className="brand-subtitle tabular">{todayFormatted}</span>
             </div>
-
-            <div className="week-nav-pill">
-              <button
-                type="button"
-                className="week-nav-step"
-                onClick={onPrevWeek}
-                title="Previous week"
-                aria-label="Previous week"
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <button
-                type="button"
-                className={`week-nav-trigger tabular ${sidebarOpen ? 'open' : ''}`}
-                onClick={onToggleSidebar}
-                title="Open month calendar & weeks"
-              >
-                <Calendar size={14} />
-                <span>{weekSubtitle}</span>
-                <ChevronDown size={13} />
-              </button>
-              <button
-                type="button"
-                className="week-nav-step"
-                onClick={onNextWeek}
-                title="Next week"
-                aria-label="Next week"
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
           </div>
 
-          <div className="header-controls">
-            <div className="segmented-control" role="tablist" aria-label="View mode">
-              {(
-                [
-                  { key: 'week', label: 'Week' },
-                  { key: 'today', label: 'Today' },
-                  { key: 'all', label: 'All' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === tab.key}
-                  className={`segmented-btn ${viewMode === tab.key ? 'active' : ''}`}
-                  onClick={() => onChangeView(tab.key)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+          <div className="week-nav-pill">
+            <button
+              type="button"
+              className="week-nav-step"
+              onClick={onPrevWeek}
+              title="Previous week"
+              aria-label="Previous week"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <button
+              type="button"
+              className={`week-nav-trigger tabular ${sidebarOpen ? 'open' : ''}`}
+              onClick={onToggleSidebar}
+              title="Open month calendar & weeks"
+            >
+              <Calendar size={14} />
+              <span>{weekSubtitle}</span>
+              <ChevronDown size={13} />
+            </button>
+            <button
+              type="button"
+              className="week-nav-step"
+              onClick={onNextWeek}
+              title="Next week"
+              aria-label="Next week"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
 
-            <div className="search-pill">
-              <Search size={14} color="var(--text-tertiary)" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Search dots..."
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  style={{ color: 'var(--text-tertiary)', display: 'flex' }}
-                  aria-label="Clear search"
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
+          <div className="segmented-control" role="tablist" aria-label="View mode">
+            {(
+              [
+                { key: 'week', label: 'Week' },
+                { key: 'today', label: 'Today' },
+                { key: 'all', label: 'All' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === tab.key}
+                className={`segmented-btn ${viewMode === tab.key ? 'active' : ''}`}
+                onClick={() => onChangeView(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
+          <div className="search-pill">
+            <Search size={14} color="var(--text-tertiary)" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="Search dots..."
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                style={{ color: 'var(--text-tertiary)', display: 'flex' }}
+                aria-label="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="header-top-actions">
             {completedCount > 0 && (
               <button
                 type="button"
@@ -186,7 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               type="button"
-              className="filter-pill"
+              className="filter-pill sync-pill-btn"
               onClick={onOpenSync}
               title="GitHub Gist Sync Settings"
               style={{ padding: '7px 11px', borderRadius: 10 }}
@@ -216,15 +217,37 @@ export const Header: React.FC<HeaderProps> = ({
             >
               {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
             </button>
-
-            <button type="button" className="primary-btn" onClick={onNewTask}>
-              <Plus size={15} strokeWidth={2.5} />
-              New Dot
-            </button>
           </div>
+
+          <button type="button" className="primary-btn new-dot-btn" onClick={onNewTask}>
+            <Plus size={15} strokeWidth={2.5} />
+            New Dot
+          </button>
         </div>
 
-        <div className="header-sub-row">
+        {/* Mobile-only collapsible toggle for Tracks & Progress */}
+        <button
+          type="button"
+          className="mobile-filters-toggle"
+          onClick={() => setMobileFiltersOpen((v) => !v)}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <SlidersHorizontal size={13} color="var(--ios-blue)" />
+            <span>
+              {selectedCategoryId === 'all'
+                ? 'Tracks & Progress'
+                : categories.find((c) => c.id === selectedCategoryId)?.name ?? 'Tracks'}
+            </span>
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="meta-text tabular">
+              {completedCount}/{totalCount}
+            </span>
+            {mobileFiltersOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </span>
+        </button>
+
+        <div className={`header-sub-row ${mobileFiltersOpen ? 'mobile-open' : ''}`}>
           <div className="filter-pills">
             <button
               type="button"

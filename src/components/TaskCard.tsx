@@ -68,6 +68,10 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       }}
     >
       <div className="task-card-top">
+        <span className="task-serial-num tabular" title={`Rank #${rank}`}>
+          {rank}
+        </span>
+
         <div className="task-check-and-title">
           <button
             type="button"
@@ -87,10 +91,6 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           </button>
           <span className="task-title">{task.title}</span>
         </div>
-
-        <span className="task-rank-badge tabular" title="Rank in day">
-          #{rank}
-        </span>
       </div>
 
       {task.description.trim() && <div className="task-desc">{task.description}</div>}
