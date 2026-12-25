@@ -1,12 +1,5 @@
-export type DayKey =
-  | 'backlog'
-  | 'mon'
-  | 'tue'
-  | 'wed'
-  | 'thu'
-  | 'fri'
-  | 'sat'
-  | 'sun';
+// Either 'backlog' or an ISO calendar date string 'YYYY-MM-DD'
+export type DayKey = string;
 
 export type Priority = 'high' | 'medium' | 'low';
 

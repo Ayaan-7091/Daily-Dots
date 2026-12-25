@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
-import { ALL_DAY_OPTIONS, DOT_PALETTE } from '../data/initialData';
+import { DOT_PALETTE } from '../data/initialData';
 import { Category, DayKey, Priority, Subtask, Task } from '../types/task';
+import { WeekDayInfo } from '../utils/dates';
 
 interface TaskSheetProps {
   isOpen: boolean;
   editingTask: Task | null;
   defaultDay: DayKey;
+  weekDays: WeekDayInfo[];
   categories: Category[];
   onClose: () => void;
   onSave: (data: {
@@ -22,17 +24,20 @@ interface TaskSheetProps {
   }) => void;
   onDelete: (id: string) => void;
   onAddCategory: (name: string, color: string) => Category;
+  onOpenManageDots?: () => void;
 }
 
 export const TaskSheet: React.FC<TaskSheetProps> = ({
   isOpen,
   editingTask,
   defaultDay,
+  weekDays,
   categories,
   onClose,
   onSave,
   onDelete,
   onAddCategory,
+  onOpenManageDots,
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -158,7 +163,22 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
           </div>
 
           <div>
-            <span className="field-label">Track / Colored Dot</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+              <span className="field-label" style={{ marginBottom: 0 }}>Track / Colored Dot</span>
+              {onOpenManageDots && (
+                <button
+                  type="button"
+                  className="sheet-text-btn"
+                  style={{ fontSize: 12, padding: '2px 6px' }}
+                  onClick={() => {
+                    onClose();
+                    onOpenManageDots();
+                  }}
+                >
+                  Edit Dots
+                </button>
+              )}
+            </div>
             <div className="chip-grid">
               {categories.map((cat) => (
                 <button
@@ -224,6 +244,20 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                         aria-label={c.name}
                       />
                     ))}
+                    <input
+                      type="color"
+                      value={newCatColor}
+                      onChange={(e) => setNewCatColor(e.target.value)}
+                      title="Custom color"
+                      style={{
+                        width: 22,
+                        height: 22,
+                        border: 'none',
+                        background: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                      }}
+                    />
                   </div>
                   <button
                     type="button"
@@ -238,18 +272,45 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
           </div>
 
           <div>
-            <span className="field-label">Schedule Day</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+              <span className="field-label" style={{ marginBottom: 0 }}>Schedule Date</span>
+              <input
+                type="date"
+                value={day === 'backlog' ? '' : day}
+                onChange={(e) => {
+                  if (e.target.value) setDay(e.target.value);
+                }}
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--ios-blue)',
+                  background: 'var(--ios-blue-soft)',
+                  border: 'none',
+                  borderRadius: 8,
+                  padding: '3px 8px',
+                  cursor: 'pointer',
+                }}
+                aria-label="Pick any calendar date"
+              />
+            </div>
             <div className="chip-grid">
-              {ALL_DAY_OPTIONS.map((d) => (
+              {weekDays.map((d) => (
                 <button
                   key={d.key}
                   type="button"
                   className={`choice-chip ${day === d.key ? 'selected' : ''}`}
                   onClick={() => setDay(d.key)}
                 >
-                  {d.short}
+                  {d.short} <span style={{ opacity: 0.65, fontWeight: 500 }}>{d.dayNum}</span>
                 </button>
               ))}
+              <button
+                type="button"
+                className={`choice-chip ${day === 'backlog' ? 'selected' : ''}`}
+                onClick={() => setDay('backlog')}
+              >
+                Backlog
+              </button>
             </div>
           </div>
 

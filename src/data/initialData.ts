@@ -1,19 +1,8 @@
-import { Category, DayKey, Task } from '../types/task';
+import { Category, Task } from '../types/task';
+import { addDays, getMondayOfWeek, toDateKey } from '../utils/dates';
 
-export const DAYS: { key: DayKey; label: string; short: string }[] = [
-  { key: 'mon', label: 'Monday', short: 'Mon' },
-  { key: 'tue', label: 'Tuesday', short: 'Tue' },
-  { key: 'wed', label: 'Wednesday', short: 'Wed' },
-  { key: 'thu', label: 'Thursday', short: 'Thu' },
-  { key: 'fri', label: 'Friday', short: 'Fri' },
-  { key: 'sat', label: 'Saturday', short: 'Sat' },
-  { key: 'sun', label: 'Sunday', short: 'Sun' },
-];
-
-export const ALL_DAY_OPTIONS: { key: DayKey; label: string; short: string }[] = [
-  ...DAYS,
-  { key: 'backlog', label: 'Unscheduled', short: 'Backlog' },
-];
+const currentMonday = getMondayOfWeek(new Date());
+const dKey = (offset: number) => toDateKey(addDays(currentMonday, offset));
 
 export const DOT_PALETTE: { name: string; color: string }[] = [
   { name: 'Blue', color: '#007AFF' },
@@ -42,7 +31,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Prepare sprint standup notes & PR review',
     description:
       'Summarize yesterday’s API integration progress and review two open frontend PRs before 10:00 standup.',
-    day: 'mon',
+    day: dKey(0),
     order: 0,
     priority: 'high',
     categoryId: 'internship',
@@ -60,7 +49,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'German A2: Dativ & Wechselpräpositionen',
     description:
       'Complete Chapter 6 grammar exercises and write 8 example sentences using in, an, auf, unter.',
-    day: 'mon',
+    day: dKey(0),
     order: 1,
     priority: 'high',
     categoryId: 'german',
@@ -78,7 +67,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Implement telemetry chart tooltip component',
     description:
       'Add accessible keyboard focus states and responsive formatting to the dashboard metrics card.',
-    day: 'tue',
+    day: dKey(1),
     order: 0,
     priority: 'high',
     categoryId: 'internship',
@@ -93,7 +82,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Shadowing practice: Easy German podcast',
     description:
       'Listen to 15 minutes of slow German dialogue, note 10 new conversational phrases, and repeat aloud.',
-    day: 'tue',
+    day: dKey(1),
     order: 1,
     priority: 'medium',
     categoryId: 'german',
@@ -108,7 +97,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Sync with mentor on weekly deliverables',
     description:
       'Walk through component architecture, ask about testing conventions, and confirm Friday demo scope.',
-    day: 'wed',
+    day: dKey(2),
     order: 0,
     priority: 'high',
     categoryId: 'internship',
@@ -123,7 +112,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'German speaking tandem session',
     description:
       '30-minute conversation practice focusing on past tense (Perfekt) and daily routine storytelling.',
-    day: 'wed',
+    day: dKey(2),
     order: 1,
     priority: 'medium',
     categoryId: 'german',
@@ -138,7 +127,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Write unit tests for data transformer',
     description:
       'Cover edge cases for empty payloads, timezone offsets, and malformed date strings.',
-    day: 'thu',
+    day: dKey(3),
     order: 0,
     priority: 'medium',
     categoryId: 'internship',
@@ -152,7 +141,7 @@ export const INITIAL_TASKS: Task[] = [
     id: 't-8',
     title: 'Evening run & stretch',
     description: '5km easy pace around the park to clear head after screen time.',
-    day: 'thu',
+    day: dKey(3),
     order: 1,
     priority: 'low',
     categoryId: 'personal',
@@ -167,7 +156,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Internship Friday demo & retro',
     description:
       'Present the telemetry card updates, record short Loom walkthrough, and log next week’s backlog.',
-    day: 'fri',
+    day: dKey(4),
     order: 0,
     priority: 'high',
     categoryId: 'urgent',
@@ -182,7 +171,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'German weekly vocabulary consolidation',
     description:
       'Review all flagged words from Mon–Fri, clear Anki backlog, and test recall without hints.',
-    day: 'sat',
+    day: dKey(5),
     order: 0,
     priority: 'medium',
     categoryId: 'german',
@@ -197,7 +186,7 @@ export const INITIAL_TASKS: Task[] = [
     title: 'Plan next week’s dots & priorities',
     description:
       'Triage backlog items, rank Monday’s top 3 tasks, and balance internship vs German study hours.',
-    day: 'sun',
+    day: dKey(6),
     order: 0,
     priority: 'low',
     categoryId: 'study',

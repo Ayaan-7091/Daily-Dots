@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Minimize2, Plus } from 'lucide-react';
+import { CalendarSidebar } from './components/CalendarSidebar';
+import { DotsManagerSheet } from './components/DotsManagerSheet';
 import { Header } from './components/Header';
 import { SyncSheet } from './components/SyncSheet';
 import { TaskCard } from './components/TaskCard';
 import { TaskSheet } from './components/TaskSheet';
-import { ALL_DAY_OPTIONS, DAYS } from './data/initialData';
 import {
   AppState,
   Category,
@@ -17,6 +18,15 @@ import {
   ViewMode,
 } from './types/task';
 import {
+  addDays,
+  formatDateShort,
+  formatWeekRange,
+  getMondayOfWeek,
+  getTodayKey,
+  getWeekDays,
+  toDateKey,
+} from './utils/dates';
+import {
   clearSyncConfig,
   findDailyDotsGist,
   loadSyncConfig,
@@ -24,7 +34,7 @@ import {
   pushToGist,
   saveSyncConfig,
 } from './utils/gistSync';
-import { getTodayDayKey, loadAppState, saveAppState } from './utils/storage';
+import { loadAppState, migrateTasks, saveAppState } from './utils/storage';
 
 export function App() {
   const [appState, setAppState] = useState<AppState>(() => loadAppState());
@@ -34,8 +44,15 @@ export function App() {
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+  const [dotsSheetOpen, setDotsSheetOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set([getTodayKey()]));
   const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [defaultDay, setDefaultDay] = useState<DayKey>(() => getTodayDayKey());
+  const [selectedWeekMonday, setSelectedWeekMonday] = useState<Date>(() =>
+    getMondayOfWeek(new Date())
+  );
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(() => getTodayKey());
+  const [defaultDay, setDefaultDay] = useState<DayKey>(() => getTodayKey());
   const [dragOverDay, setDragOverDay] = useState<DayKey | null>(null);
 
   const [syncConfig, setSyncConfig] = useState<SyncConfig>(() => loadSyncConfig());
@@ -47,7 +64,12 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const skipNextAutoPushRef = useRef(false);
   const initialSyncRanRef = useRef(false);
-  const todayKey = useMemo(() => getTodayDayKey(), []);
+  const todayKey = getTodayKey();
+  const weekDays = useMemo(() => getWeekDays(selectedWeekMonday), [selectedWeekMonday]);
+  const weekSubtitle = useMemo(
+    () => formatWeekRange(selectedWeekMonday),
+    [selectedWeekMonday]
+  );
 
   useEffect(() => {
     saveAppState(appState);
@@ -81,7 +103,7 @@ export function App() {
             skipNextAutoPushRef.current = true;
             setAppState((prev) => ({
               ...prev,
-              tasks: remote.tasks,
+              tasks: migrateTasks(remote.tasks),
               categories: remote.categories,
               updatedAt: remote.updatedAt,
             }));
@@ -141,10 +163,42 @@ export function App() {
         setSyncStatus('error');
         setSyncError(err instanceof Error ? err.message : 'Auto-sync failed');
       }
-    }, 1200);
+    }, 450);
 
     return () => clearTimeout(timer);
   }, [appState.tasks, appState.categories, appState.updatedAt, syncConfig.token, syncConfig.gistId]);
+
+  // Pull latest from Gist when returning to the app/tab on any device
+  useEffect(() => {
+    if (!syncConfig.token || !syncConfig.gistId) return;
+
+    const handleVisibilityOrFocus = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const remote = await pullFromGist(syncConfig.token, syncConfig.gistId!);
+        const localUpdatedAt = appState.updatedAt ?? 0;
+        if (remote.updatedAt > localUpdatedAt) {
+          skipNextAutoPushRef.current = true;
+          setAppState((prev) => ({
+            ...prev,
+            tasks: migrateTasks(remote.tasks),
+            categories: remote.categories,
+            updatedAt: remote.updatedAt,
+          }));
+          setSyncStatus('synced');
+        }
+      } catch {
+        // Silent background check; manual or edit sync will surface errors
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [syncConfig.token, syncConfig.gistId, appState.updatedAt]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -157,10 +211,12 @@ export function App() {
       if (e.key === 'Escape') {
         if (sheetOpen) setSheetOpen(false);
         if (syncSheetOpen) setSyncSheetOpen(false);
+        if (dotsSheetOpen) setDotsSheetOpen(false);
+        if (sidebarOpen) setSidebarOpen(false);
         return;
       }
 
-      if (isTyping || sheetOpen || syncSheetOpen) return;
+      if (isTyping || sheetOpen || syncSheetOpen || dotsSheetOpen || sidebarOpen) return;
 
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
@@ -173,16 +229,11 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [sheetOpen, syncSheetOpen, todayKey]);
+  }, [sheetOpen, syncSheetOpen, dotsSheetOpen, sidebarOpen, todayKey]);
 
   const categoryMap = useMemo(
     () => new Map(appState.categories.map((c) => [c.id, c])),
     [appState.categories]
-  );
-
-  const dayLabelMap = useMemo(
-    () => new Map(ALL_DAY_OPTIONS.map((d) => [d.key, d.short])),
-    []
   );
 
   const filteredTasks = useMemo(() => {
@@ -412,6 +463,36 @@ export function App() {
     return newCat;
   };
 
+  const handleUpdateCategory = (
+    id: string,
+    updates: Partial<Pick<Category, 'name' | 'color'>>
+  ) => {
+    updateData((prev) => ({
+      ...prev,
+      categories: prev.categories.map((c) =>
+        c.id === id ? { ...c, ...updates } : c
+      ),
+    }));
+  };
+
+  const handleDeleteCategory = (id: string) => {
+    updateData((prev) => {
+      if (prev.categories.length <= 1) return prev;
+      const remaining = prev.categories.filter((c) => c.id !== id);
+      const fallbackId = remaining[0].id;
+      return {
+        ...prev,
+        categories: remaining,
+        tasks: prev.tasks.map((t) =>
+          t.categoryId === id ? { ...t, categoryId: fallbackId } : t
+        ),
+      };
+    });
+    if (selectedCategoryId === id) {
+      setSelectedCategoryId('all');
+    }
+  };
+
   const handleConnectAndSync = async (token: string, gistId: string | null) => {
     setSyncStatus('syncing');
     setSyncError(null);
@@ -427,7 +508,7 @@ export function App() {
           skipNextAutoPushRef.current = true;
           setAppState((prev) => ({
             ...prev,
-            tasks: remote.tasks,
+            tasks: migrateTasks(remote.tasks),
             categories: remote.categories,
             updatedAt: remote.updatedAt,
           }));
@@ -464,7 +545,7 @@ export function App() {
       skipNextAutoPushRef.current = true;
       setAppState((prev) => ({
         ...prev,
-        tasks: remote.tasks,
+        tasks: migrateTasks(remote.tasks),
         categories: remote.categories,
         updatedAt: remote.updatedAt,
       }));
@@ -502,18 +583,69 @@ export function App() {
   };
 
   const backlogTasks = getTasksForDay('backlog');
-  const todayTasks = getTasksForDay(todayKey);
-  const todayDoneCount = todayTasks.filter((t) => t.completed).length;
+  const focusedDayTasks = getTasksForDay(selectedDateKey);
+  const focusedDoneCount = focusedDayTasks.filter((t) => t.completed).length;
 
   const allSortedTasks = useMemo(() => {
-    const dayOrder = new Map(ALL_DAY_OPTIONS.map((d, i) => [d.key, i]));
     return [...filteredTasks].sort((a, b) => {
-      const da = dayOrder.get(a.day) ?? 99;
-      const db = dayOrder.get(b.day) ?? 99;
-      if (da !== db) return da - db;
+      if (a.day === 'backlog' && b.day !== 'backlog') return 1;
+      if (b.day === 'backlog' && a.day !== 'backlog') return -1;
+      if (a.day !== b.day) return a.day.localeCompare(b.day);
       return a.order - b.order || a.createdAt - b.createdAt;
     });
   }, [filteredTasks]);
+
+  const handleSelectCalendarDate = (date: Date) => {
+    const key = toDateKey(date);
+    setSelectedWeekMonday(getMondayOfWeek(date));
+    setSelectedDateKey(key);
+    setExpandedDays((prev) => new Set([...prev, key]));
+  };
+
+  const handleJumpToToday = () => {
+    const now = new Date();
+    const key = toDateKey(now);
+    setSelectedWeekMonday(getMondayOfWeek(now));
+    setSelectedDateKey(key);
+    setExpandedDays((prev) => new Set([...prev, key]));
+  };
+
+  const handleStepWeek = (deltaWeeks: number) => {
+    setSelectedWeekMonday((prev) => {
+      const next = addDays(prev, deltaWeeks * 7);
+      const nextKey = toDateKey(next);
+      setSelectedDateKey(nextKey);
+      setExpandedDays((prevSet) => new Set([...prevSet, nextKey]));
+      return next;
+    });
+  };
+
+  const toggleDayExpanded = (dayKey: string, isToday: boolean) => {
+    if (isToday) return; // Current day always stays visible
+    setExpandedDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(dayKey)) {
+        next.delete(dayKey);
+      } else {
+        next.add(dayKey);
+      }
+      return next;
+    });
+  };
+
+  const getMultiColorDotStyle = (colors: string[]): React.CSSProperties => {
+    if (colors.length === 0) {
+      return { background: 'var(--bg-secondary)' };
+    }
+    if (colors.length === 1) {
+      return { background: colors[0] };
+    }
+    const step = 100 / colors.length;
+    const stops = colors
+      .map((c, idx) => `${c} ${(idx * step).toFixed(1)}% ${((idx + 1) * step).toFixed(1)}%`)
+      .join(', ');
+    return { background: `conic-gradient(${stops})` };
+  };
 
   return (
     <div className="app-shell">
@@ -529,290 +661,375 @@ export function App() {
         tasks={appState.tasks}
         theme={appState.theme}
         syncStatus={syncStatus}
+        sidebarOpen={sidebarOpen}
+        weekSubtitle={weekSubtitle}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onPrevWeek={() => handleStepWeek(-1)}
+        onNextWeek={() => handleStepWeek(1)}
         onOpenSync={() => setSyncSheetOpen(true)}
+        onOpenManageDots={() => setDotsSheetOpen(true)}
         onToggleTheme={() =>
           setAppState((prev) => ({
             ...prev,
             theme: prev.theme === 'light' ? 'dark' : 'light',
           }))
         }
-        onNewTask={() => openNewTaskSheet(todayKey)}
+        onNewTask={() => openNewTaskSheet(selectedDateKey)}
         onClearCompleted={handleClearCompleted}
       />
 
       <main className="main-content">
-        {viewMode === 'week' && (
-          <>
-            <div className="week-board-wrap">
-              {DAYS.map((day) => {
-                const dayTasks = getTasksForDay(day.key);
-                const isToday = day.key === todayKey;
-                const activeCount = dayTasks.filter((t) => !t.completed).length;
+        <div className="workspace-layout">
+          <CalendarSidebar
+            isOpen={sidebarOpen}
+            selectedWeekMonday={selectedWeekMonday}
+            selectedDateKey={selectedDateKey}
+            tasks={appState.tasks}
+            categories={appState.categories}
+            onSelectDate={handleSelectCalendarDate}
+            onJumpToToday={handleJumpToToday}
+            onClose={() => setSidebarOpen(false)}
+          />
 
-                return (
-                  <section
-                    key={day.key}
-                    className={`day-column ${isToday ? 'is-today' : ''} ${
-                      dragOverDay === day.key ? 'drag-over' : ''
-                    }`}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dragOverDay !== day.key) setDragOverDay(day.key);
-                    }}
-                    onDragLeave={() => setDragOverDay(null)}
-                    onDrop={(e) => handleDropOnDay(e, day.key)}
-                  >
-                    <div className="day-col-header">
-                      <div className="day-col-title-wrap">
-                        <span className="day-col-title">{day.label}</span>
-                        {isToday && <span className="today-badge">Today</span>}
-                      </div>
+          <div className="board-area">
+            {viewMode === 'week' && (
+              <>
+                <div className="week-board-wrap">
+                  {weekDays.map((day) => {
+                    const dayTasks = getTasksForDay(day.key);
+                    const activeCount = dayTasks.filter((t) => !t.completed).length;
+                    const isExpanded = day.isToday || expandedDays.has(day.key);
+                    const uniqueColors = Array.from(
+                      new Set(
+                        dayTasks.map(
+                          (t) => categoryMap.get(t.categoryId)?.color ?? '#007AFF'
+                        )
+                      )
+                    );
 
-                      <div className="day-col-meta">
-                        <span className="day-count tabular">
-                          {activeCount}/{dayTasks.length}
-                        </span>
+                    if (!isExpanded) {
+                      return (
                         <button
+                          key={day.key}
                           type="button"
-                          className="day-add-btn"
-                          title={`Add dot to ${day.label}`}
-                          onClick={() => openNewTaskSheet(day.key)}
+                          className={`day-column is-collapsed ${
+                            dragOverDay === day.key ? 'drag-over' : ''
+                          }`}
+                          onClick={() => toggleDayExpanded(day.key, day.isToday)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverDay !== day.key) setDragOverDay(day.key);
+                          }}
+                          onDragLeave={() => setDragOverDay(null)}
+                          onDrop={(e) => handleDropOnDay(e, day.key)}
+                          title={`Expand ${day.label} (${day.dateHint})`}
                         >
-                          <Plus size={15} />
+                          <div className="collapsed-day-top">
+                            <span className="collapsed-day-short">{day.short}</span>
+                            <span className="collapsed-day-num tabular">{day.dayNum}</span>
+                          </div>
+                          <span
+                            className="multi-color-dot"
+                            style={getMultiColorDotStyle(uniqueColors)}
+                          />
+                          <span className="collapsed-day-count tabular">
+                            {dayTasks.length > 0 ? `${activeCount}/${dayTasks.length}` : '0'}
+                          </span>
                         </button>
-                      </div>
-                    </div>
+                      );
+                    }
 
-                    <div className="day-dots-strip">
-                      {dayTasks.map((t) => (
+                    return (
+                      <section
+                        key={day.key}
+                        className={`day-column ${day.isToday ? 'is-today' : ''} ${
+                          dragOverDay === day.key ? 'drag-over' : ''
+                        }`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragOverDay !== day.key) setDragOverDay(day.key);
+                        }}
+                        onDragLeave={() => setDragOverDay(null)}
+                        onDrop={(e) => handleDropOnDay(e, day.key)}
+                      >
+                        <div className="day-col-header">
+                          <div className="day-col-title-wrap">
+                            <span className="day-col-title">{day.label}</span>
+                            <span className="day-date-hint tabular">{day.dateHint}</span>
+                            {day.isToday && <span className="today-badge">Today</span>}
+                          </div>
+
+                          <div className="day-col-meta">
+                            <span className="day-count tabular">
+                              {activeCount}/{dayTasks.length}
+                            </span>
+                            <button
+                              type="button"
+                              className="day-add-btn"
+                              title={`Add dot to ${day.label} (${day.dateHint})`}
+                              onClick={() => openNewTaskSheet(day.key)}
+                            >
+                              <Plus size={15} />
+                            </button>
+                            {!day.isToday && (
+                              <button
+                                type="button"
+                                className="day-add-btn"
+                                title={`Collapse ${day.label} to dot`}
+                                onClick={() => toggleDayExpanded(day.key, day.isToday)}
+                              >
+                                <Minimize2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="day-dots-strip">
+                          {dayTasks.map((t) => (
+                            <span
+                              key={t.id}
+                              className="dot dot-xs"
+                              style={{
+                                backgroundColor:
+                                  categoryMap.get(t.categoryId)?.color ?? '#007AFF',
+                                opacity: t.completed ? 0.28 : 1,
+                              }}
+                            />
+                          ))}
+                        </div>
+
+                        <div className="day-cards-list">
+                          {dayTasks.length === 0 ? (
+                            <div
+                              className="empty-day-slot"
+                              onClick={() => openNewTaskSheet(day.key)}
+                            >
+                              + Add dot
+                            </div>
+                          ) : (
+                            dayTasks.map((task, idx) => (
+                              <TaskCard
+                                key={task.id}
+                                task={task}
+                                rank={idx + 1}
+                                totalInDay={dayTasks.length}
+                                category={categoryMap.get(task.categoryId)}
+                                onToggle={handleToggleTask}
+                                onEdit={openEditTaskSheet}
+                                onMoveRank={handleMoveRank}
+                                onDragStart={handleDragStart}
+                                onDropOnCard={handleDropOnCard}
+                              />
+                            ))
+                          )}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
+
+                <section
+                  className={`backlog-section ${
+                    dragOverDay === 'backlog' ? 'drag-over' : ''
+                  }`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverDay !== 'backlog') setDragOverDay('backlog');
+                  }}
+                  onDragLeave={() => setDragOverDay(null)}
+                  onDrop={(e) => handleDropOnDay(e, 'backlog')}
+                >
+                  <div className="backlog-header">
+                    <div className="backlog-title">
+                      <span
+                        className="dot dot-sm"
+                        style={{ backgroundColor: 'var(--text-tertiary)' }}
+                      />
+                      <span>Unscheduled Backlog</span>
+                      <span className="day-count tabular">{backlogTasks.length}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="sheet-text-btn"
+                      onClick={() => openNewTaskSheet('backlog')}
+                    >
+                      + Add to Backlog
+                    </button>
+                  </div>
+
+                  {backlogTasks.length === 0 ? (
+                    <div
+                      className="empty-day-slot"
+                      onClick={() => openNewTaskSheet('backlog')}
+                    >
+                      Drop unscheduled dots here or click to add
+                    </div>
+                  ) : (
+                    <div className="backlog-grid">
+                      {backlogTasks.map((task, idx) => (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          rank={idx + 1}
+                          totalInDay={backlogTasks.length}
+                          category={categoryMap.get(task.categoryId)}
+                          onToggle={handleToggleTask}
+                          onEdit={openEditTaskSheet}
+                          onMoveRank={handleMoveRank}
+                          onDragStart={handleDragStart}
+                          onDropOnCard={handleDropOnCard}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+
+            {viewMode === 'today' && (
+              <div className="focus-container">
+                <div className="focus-hero-card">
+                  <div>
+                    <h2 className="focus-hero-title">
+                      {selectedDateKey === todayKey
+                        ? 'Today’s Ranked Queue'
+                        : `${formatDateShort(selectedDateKey)} Queue`}
+                    </h2>
+                    <p className="focus-hero-sub tabular">
+                      {focusedDoneCount} of {focusedDayTasks.length} dots completed
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div className="dot-matrix-mini">
+                      {focusedDayTasks.map((t) => (
                         <span
                           key={t.id}
-                          className="dot dot-xs"
+                          className="dot dot-sm"
                           style={{
                             backgroundColor:
                               categoryMap.get(t.categoryId)?.color ?? '#007AFF',
-                            opacity: t.completed ? 0.28 : 1,
+                            opacity: t.completed ? 1 : 0.25,
                           }}
                         />
                       ))}
                     </div>
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      onClick={() => openNewTaskSheet(selectedDateKey)}
+                    >
+                      <Plus size={14} strokeWidth={2.5} />
+                      Add Dot
+                    </button>
+                  </div>
+                </div>
 
-                    <div className="day-cards-list">
-                      {dayTasks.length === 0 ? (
-                        <div
-                          className="empty-day-slot"
-                          onClick={() => openNewTaskSheet(day.key)}
-                        >
-                          + Add dot
-                        </div>
-                      ) : (
-                        dayTasks.map((task, idx) => (
-                          <TaskCard
-                            key={task.id}
-                            task={task}
-                            rank={idx + 1}
-                            totalInDay={dayTasks.length}
-                            category={categoryMap.get(task.categoryId)}
-                            onToggle={handleToggleTask}
-                            onEdit={openEditTaskSheet}
-                            onMoveRank={handleMoveRank}
-                            onDragStart={handleDragStart}
-                            onDropOnCard={handleDropOnCard}
-                          />
-                        ))
-                      )}
+                <div className="focus-list">
+                  {focusedDayTasks.length === 0 ? (
+                    <div
+                      className="empty-day-slot"
+                      onClick={() => openNewTaskSheet(selectedDateKey)}
+                    >
+                      No dots scheduled for {formatDateShort(selectedDateKey)}. Click to add one.
                     </div>
-                  </section>
-                );
-              })}
-            </div>
-
-            <section
-              className={`backlog-section ${
-                dragOverDay === 'backlog' ? 'drag-over' : ''
-              }`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (dragOverDay !== 'backlog') setDragOverDay('backlog');
-              }}
-              onDragLeave={() => setDragOverDay(null)}
-              onDrop={(e) => handleDropOnDay(e, 'backlog')}
-            >
-              <div className="backlog-header">
-                <div className="backlog-title">
-                  <span
-                    className="dot dot-sm"
-                    style={{ backgroundColor: 'var(--text-tertiary)' }}
-                  />
-                  <span>Unscheduled Backlog</span>
-                  <span className="day-count tabular">{backlogTasks.length}</span>
+                  ) : (
+                    focusedDayTasks.map((task, idx) => (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        rank={idx + 1}
+                        totalInDay={focusedDayTasks.length}
+                        category={categoryMap.get(task.categoryId)}
+                        onToggle={handleToggleTask}
+                        onEdit={openEditTaskSheet}
+                        onMoveRank={handleMoveRank}
+                        onDragStart={handleDragStart}
+                        onDropOnCard={handleDropOnCard}
+                      />
+                    ))
+                  )}
                 </div>
-                <button
-                  type="button"
-                  className="sheet-text-btn"
-                  onClick={() => openNewTaskSheet('backlog')}
-                >
-                  + Add to Backlog
-                </button>
               </div>
+            )}
 
-              {backlogTasks.length === 0 ? (
-                <div
-                  className="empty-day-slot"
-                  onClick={() => openNewTaskSheet('backlog')}
-                >
-                  Drop unscheduled dots here or click to add
+            {viewMode === 'all' && (
+              <div className="focus-container">
+                <div className="focus-hero-card">
+                  <div>
+                    <h2 className="focus-hero-title">All Dots History &amp; Upcoming</h2>
+                    <p className="focus-hero-sub tabular">
+                      Showing {allSortedTasks.length} tasks across all saved dates
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => openNewTaskSheet(selectedDateKey)}
+                  >
+                    <Plus size={14} strokeWidth={2.5} />
+                    New Dot
+                  </button>
                 </div>
-              ) : (
-                <div className="backlog-grid">
-                  {backlogTasks.map((task, idx) => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      rank={idx + 1}
-                      totalInDay={backlogTasks.length}
-                      category={categoryMap.get(task.categoryId)}
-                      onToggle={handleToggleTask}
-                      onEdit={openEditTaskSheet}
-                      onMoveRank={handleMoveRank}
-                      onDragStart={handleDragStart}
-                      onDropOnCard={handleDropOnCard}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        )}
 
-        {viewMode === 'today' && (
-          <div className="focus-container">
-            <div className="focus-hero-card">
-              <div>
-                <h2 className="focus-hero-title">
-                  Today’s Ranked Queue
-                </h2>
-                <p className="focus-hero-sub tabular">
-                  {todayDoneCount} of {todayTasks.length} dots completed
-                </p>
+                <div className="focus-list">
+                  {allSortedTasks.length === 0 ? (
+                    <div
+                      className="empty-day-slot"
+                      onClick={() => openNewTaskSheet(selectedDateKey)}
+                    >
+                      No matching dots found.
+                    </div>
+                  ) : (
+                    allSortedTasks.map((task) => {
+                      const sameDayList = getTasksForDay(task.day);
+                      const rankInDay = sameDayList.findIndex((t) => t.id === task.id) + 1;
+                      return (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          rank={rankInDay || 1}
+                          totalInDay={sameDayList.length || 1}
+                          category={categoryMap.get(task.categoryId)}
+                          showDayBadge
+                          dayLabel={formatDateShort(task.day)}
+                          onToggle={handleToggleTask}
+                          onEdit={openEditTaskSheet}
+                          onMoveRank={handleMoveRank}
+                          onDragStart={handleDragStart}
+                          onDropOnCard={handleDropOnCard}
+                        />
+                      );
+                    })
+                  )}
+                </div>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div className="dot-matrix-mini">
-                  {todayTasks.map((t) => (
-                    <span
-                      key={t.id}
-                      className="dot dot-sm"
-                      style={{
-                        backgroundColor:
-                          categoryMap.get(t.categoryId)?.color ?? '#007AFF',
-                        opacity: t.completed ? 1 : 0.25,
-                      }}
-                    />
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="primary-btn"
-                  onClick={() => openNewTaskSheet(todayKey)}
-                >
-                  <Plus size={14} strokeWidth={2.5} />
-                  Add for Today
-                </button>
-              </div>
-            </div>
-
-            <div className="focus-list">
-              {todayTasks.length === 0 ? (
-                <div
-                  className="empty-day-slot"
-                  onClick={() => openNewTaskSheet(todayKey)}
-                >
-                  No dots scheduled for today. Click to add one.
-                </div>
-              ) : (
-                todayTasks.map((task, idx) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    rank={idx + 1}
-                    totalInDay={todayTasks.length}
-                    category={categoryMap.get(task.categoryId)}
-                    onToggle={handleToggleTask}
-                    onEdit={openEditTaskSheet}
-                    onMoveRank={handleMoveRank}
-                    onDragStart={handleDragStart}
-                    onDropOnCard={handleDropOnCard}
-                  />
-                ))
-              )}
-            </div>
+            )}
           </div>
-        )}
-
-        {viewMode === 'all' && (
-          <div className="focus-container">
-            <div className="focus-hero-card">
-              <div>
-                <h2 className="focus-hero-title">All Dots</h2>
-                <p className="focus-hero-sub tabular">
-                  Showing {allSortedTasks.length} tasks across your week
-                </p>
-              </div>
-              <button
-                type="button"
-                className="primary-btn"
-                onClick={() => openNewTaskSheet(todayKey)}
-              >
-                <Plus size={14} strokeWidth={2.5} />
-                New Dot
-              </button>
-            </div>
-
-            <div className="focus-list">
-              {allSortedTasks.length === 0 ? (
-                <div
-                  className="empty-day-slot"
-                  onClick={() => openNewTaskSheet(todayKey)}
-                >
-                  No matching dots found.
-                </div>
-              ) : (
-                allSortedTasks.map((task) => {
-                  const sameDayList = getTasksForDay(task.day);
-                  const rankInDay = sameDayList.findIndex((t) => t.id === task.id) + 1;
-                  return (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      rank={rankInDay || 1}
-                      totalInDay={sameDayList.length || 1}
-                      category={categoryMap.get(task.categoryId)}
-                      showDayBadge
-                      dayLabel={dayLabelMap.get(task.day)}
-                      onToggle={handleToggleTask}
-                      onEdit={openEditTaskSheet}
-                      onMoveRank={handleMoveRank}
-                      onDragStart={handleDragStart}
-                      onDropOnCard={handleDropOnCard}
-                    />
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
+        </div>
       </main>
 
       <TaskSheet
         isOpen={sheetOpen}
         editingTask={editingTask}
         defaultDay={defaultDay}
+        weekDays={weekDays}
         categories={appState.categories}
         onClose={() => setSheetOpen(false)}
         onSave={handleSaveTask}
         onDelete={handleDeleteTask}
         onAddCategory={handleAddCategory}
+        onOpenManageDots={() => setDotsSheetOpen(true)}
+      />
+
+      <DotsManagerSheet
+        isOpen={dotsSheetOpen}
+        categories={appState.categories}
+        tasks={appState.tasks}
+        onClose={() => setDotsSheetOpen(false)}
+        onAddCategory={handleAddCategory}
+        onUpdateCategory={handleUpdateCategory}
+        onDeleteCategory={handleDeleteCategory}
       />
 
       <SyncSheet

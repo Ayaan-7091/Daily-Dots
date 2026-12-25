@@ -1,5 +1,18 @@
 import React from 'react';
-import { Cloud, Moon, Plus, Search, Sun, Trash2, X } from 'lucide-react';
+import {
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  Moon,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Category, SyncStatus, Task, ViewMode } from '../types/task';
 
 interface HeaderProps {
@@ -14,7 +27,13 @@ interface HeaderProps {
   tasks: Task[];
   theme: 'light' | 'dark';
   syncStatus: SyncStatus;
+  sidebarOpen: boolean;
+  weekSubtitle: string;
+  onToggleSidebar: () => void;
+  onPrevWeek: () => void;
+  onNextWeek: () => void;
   onOpenSync: () => void;
+  onOpenManageDots: () => void;
   onToggleTheme: () => void;
   onNewTask: () => void;
   onClearCompleted: () => void;
@@ -32,7 +51,13 @@ export const Header: React.FC<HeaderProps> = ({
   tasks,
   theme,
   syncStatus,
+  sidebarOpen,
+  weekSubtitle,
+  onToggleSidebar,
+  onPrevWeek,
+  onNextWeek,
   onOpenSync,
+  onOpenManageDots,
   onToggleTheme,
   onNewTask,
   onClearCompleted,
@@ -48,6 +73,15 @@ export const Header: React.FC<HeaderProps> = ({
 
   const categoryColorMap = new Map(categories.map((c) => [c.id, c.color]));
 
+  const syncLabel =
+    syncStatus === 'synced'
+      ? 'Synced across devices'
+      : syncStatus === 'syncing'
+      ? 'Syncing...'
+      : syncStatus === 'error'
+      ? 'Sync error'
+      : 'Local only';
+
   return (
     <header className="ios-header">
       <div className="ios-header-inner">
@@ -61,7 +95,38 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <div className="brand-title-wrap">
               <h1 className="brand-title">Daily Dots</h1>
-              <span className="brand-subtitle">{todayFormatted}</span>
+              <span className="brand-subtitle tabular">{todayFormatted}</span>
+            </div>
+
+            <div className="week-nav-pill">
+              <button
+                type="button"
+                className="week-nav-step"
+                onClick={onPrevWeek}
+                title="Previous week"
+                aria-label="Previous week"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className={`week-nav-trigger tabular ${sidebarOpen ? 'open' : ''}`}
+                onClick={onToggleSidebar}
+                title="Open month calendar & weeks"
+              >
+                <Calendar size={14} />
+                <span>{weekSubtitle}</span>
+                <ChevronDown size={13} />
+              </button>
+              <button
+                type="button"
+                className="week-nav-step"
+                onClick={onNextWeek}
+                title="Next week"
+                aria-label="Next week"
+              >
+                <ChevronRight size={15} />
+              </button>
             </div>
           </div>
 
@@ -140,7 +205,7 @@ export const Header: React.FC<HeaderProps> = ({
                       : '#8E8E93',
                 }}
               />
-              <span>{syncStatus === 'synced' ? 'Synced' : syncStatus === 'syncing' ? 'Syncing' : 'Sync'}</span>
+              <span className="sync-label-text">{syncLabel}</span>
             </button>
 
             <button
@@ -184,6 +249,16 @@ export const Header: React.FC<HeaderProps> = ({
                 {cat.name}
               </button>
             ))}
+
+            <button
+              type="button"
+              className="manage-dots-pill"
+              onClick={onOpenManageDots}
+              title="Rename, recolor, add, or delete dots"
+            >
+              <SlidersHorizontal size={12} />
+              Edit Dots
+            </button>
           </div>
 
           <div className="dot-summary-bar tabular">
@@ -200,9 +275,38 @@ export const Header: React.FC<HeaderProps> = ({
                 />
               ))}
             </div>
-            <span>
-              {completedCount}/{totalCount} completed
-            </span>
+            <div className="completion-ring-wrap">
+              <svg className="completion-ring" width="18" height="18" viewBox="0 0 20 20">
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="7.5"
+                  fill="none"
+                  stroke="var(--bg-secondary)"
+                  strokeWidth="2.5"
+                />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="7.5"
+                  fill="none"
+                  stroke="var(--ios-green)"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 7.5}
+                  strokeDashoffset={
+                    2 *
+                    Math.PI *
+                    7.5 *
+                    (1 - (totalCount > 0 ? completedCount / totalCount : 0))
+                  }
+                  style={{ transition: 'stroke-dashoffset 0.35s ease' }}
+                />
+              </svg>
+              <span>
+                {completedCount}/{totalCount} done
+              </span>
+            </div>
           </div>
         </div>
       </div>

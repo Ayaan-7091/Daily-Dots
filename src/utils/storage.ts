@@ -1,7 +1,16 @@
 import { INITIAL_CATEGORIES, INITIAL_TASKS } from '../data/initialData';
-import { AppState, DayKey } from '../types/task';
+import { AppState, Task } from '../types/task';
+import { getMondayOfWeek, getTodayKey, migrateTaskDayKey } from './dates';
 
 const STORAGE_KEY = 'daily-dots-state-v1';
+
+export function migrateTasks(tasks: Task[]): Task[] {
+  const monday = getMondayOfWeek(new Date());
+  return tasks.map((t) => ({
+    ...t,
+    day: migrateTaskDayKey(t.day, monday),
+  }));
+}
 
 export function loadAppState(): AppState {
   try {
@@ -15,7 +24,7 @@ export function loadAppState(): AppState {
     }
     const parsed = JSON.parse(raw) as Partial<AppState>;
     return {
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : INITIAL_TASKS,
+      tasks: Array.isArray(parsed.tasks) ? migrateTasks(parsed.tasks) : INITIAL_TASKS,
       categories:
         Array.isArray(parsed.categories) && parsed.categories.length > 0
           ? parsed.categories
@@ -40,8 +49,6 @@ export function saveAppState(state: AppState): void {
   }
 }
 
-export function getTodayDayKey(): DayKey {
-  const dayIndex = new Date().getDay(); // 0 = Sun, 1 = Mon, ...
-  const map: DayKey[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  return map[dayIndex];
+export function getTodayDayKey(): string {
+  return getTodayKey();
 }

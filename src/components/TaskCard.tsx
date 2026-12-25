@@ -49,6 +49,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   return (
     <div
       className={`task-card ${task.completed ? 'is-completed' : ''}`}
+      style={{ '--card-dot-color': dotColor } as React.CSSProperties}
       draggable
       onDragStart={(e) => onDragStart(e, task.id)}
       onDragOver={(e) => e.preventDefault()}
